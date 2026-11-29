@@ -1490,10 +1490,18 @@ jobs:
       - name: Build playlist-only edited archive
         if: always()
         run: |
-          if [ ! -f "output/${{ inputs.playlist_id }}/metadata.json" ]; then
+          if [ ! -f "output/${{ inputs.playlist_id }}/manifest.json" ] || [ ! -f "output/${{ inputs.playlist_id }}/metadata.json" ]; then
             echo "No state cache found; cannot safely create a playlist archive."
             exit 1
           fi
+          python - <<'PY'
+          import json, os
+          path = f"output/{os.environ['PLAYLIST_ID']}/manifest.json"
+          with open(path, encoding="utf-8") as f:
+              manifest = json.load(f)
+          if str(manifest.get("run_id")) != os.environ["GITHUB_RUN_ID"]:
+              raise SystemExit("Cached manifest belongs to another workflow run; refusing to publish stale results.")
+          PY
           python light_edit_transcripts.py
       - name: Upload final or partial playlist results
         if: always()
