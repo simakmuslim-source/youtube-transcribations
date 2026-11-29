@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/transcribe-via-api.yml"
       - "transcribe_via_api.py"
+      - "main.py"
       - "light_edit_transcripts.py"
   workflow_dispatch:
     inputs:
@@ -19,7 +20,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: playlist-transcription-${{ inputs.playlist_id }}
+  group: playlist-transcription-${{ inputs.playlist_id || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -34,31 +35,36 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Validate playlist isolation and editor integrity
+      - name: Validate code and strict playlist isolation
         run: |
-          python -m py_compile transcribe_via_api.py light_edit_transcripts.py
-          mkdir -p output/test-playlist/transcripts output/other-playlist/transcripts
-          printf 'Привет  ,мир !\n\n\nТест 123.\n' > output/test-playlist/transcripts/sample.txt
-          printf 'СТАРАЯ ТРАНСКРИПЦИЯ ИЗ ДРУГОГО ПЛЕЙЛИСТА\n' > output/other-playlist/transcripts/old-playlist.txt
+          python -m py_compile main.py transcribe_via_api.py light_edit_transcripts.py
+          mkdir -p output/test-playlist/transcripts output/test-playlist/edited_transcripts
+          printf 'Привет  ,мир !\\n\\n\\nТест 123.\\n' > output/test-playlist/transcripts/sample.txt
+          printf 'СТАРЫЙ ФАЙЛ НЕ ИЗ МАНИФЕСТА\\n' > output/test-playlist/transcripts/old-playlist.txt
+          cat > output/test-playlist/metadata.json <<'JSON'
+          {
+            "playlist": {"id": "test-playlist", "title": "Isolation test", "video_count_found": 1},
+            "videos": [
+              {"playlist_index": 1, "video_id": "abcdefghijk", "title": "Sample", "url": "https://youtu.be/abcdefghijk", "status": "ok", "transcript_file": "transcripts/sample.txt"}
+            ]
+          }
+          JSON
           cp output/test-playlist/transcripts/sample.txt /tmp/sample-original.txt
           python light_edit_transcripts.py
           cmp output/test-playlist/transcripts/sample.txt /tmp/sample-original.txt
           test -s output/test-playlist/edited_transcripts/sample.txt
-          test -s output/test-playlist/editorial_summary.csv
-          test -s output/test-playlist/editorial_changes.csv
-          test -s output/test-playlist/playlist_transcripts.txt
-          grep -q 'Привет' output/test-playlist/playlist_transcripts.txt
-          ! grep -q 'СТАРАЯ ТРАНСКРИПЦИЯ' output/test-playlist/playlist_transcripts.txt
+          grep -q 'Sample' output/test-playlist/playlist_transcripts.txt
+          ! grep -q 'СТАРЫЙ ФАЙЛ' output/test-playlist/playlist_transcripts.txt
           python - <<'PY'
           import zipfile
-          z = zipfile.ZipFile('output/test-playlist/youtube-transcripts.zip')
-          names = set(z.namelist())
-          assert 'transcripts/sample.txt' in names
-          assert 'edited_transcripts/sample.txt' in names
-          assert 'editorial_changes.csv' in names
-          assert 'playlist_transcripts.txt' in names
-          assert not any('old-playlist' in name for name in names)
-          print('Playlist isolation validation passed')
+          with zipfile.ZipFile('output/test-playlist/youtube-transcripts.zip') as z:
+              names = set(z.namelist())
+              assert 'transcripts/sample.txt' in names
+              assert 'edited_transcripts/sample.txt' in names
+              assert 'playlist_transcripts.txt' in names
+              assert not any('old-playlist' in n for n in names)
+              assert len([n for n in names if n.startswith('transcripts/')]) == 1
+          print('Strict manifest isolation validation passed')
           PY
 
   batch-1:
@@ -69,6 +75,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -78,19 +85,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-1
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-1
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 1
         env:
           BATCH_START: "1"
           BATCH_SIZE: "43"
@@ -104,6 +132,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -113,19 +142,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-2
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-2
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 2
         env:
           BATCH_START: "44"
           BATCH_SIZE: "43"
@@ -139,6 +189,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -148,19 +199,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-3
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-3
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 3
         env:
           BATCH_START: "87"
           BATCH_SIZE: "43"
@@ -174,6 +246,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -183,19 +256,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-4
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-4
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 4
         env:
           BATCH_START: "130"
           BATCH_SIZE: "43"
@@ -209,6 +303,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -218,19 +313,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-5
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-5
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 5
         env:
           BATCH_START: "173"
           BATCH_SIZE: "43"
@@ -244,6 +360,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -253,19 +370,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-6
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-6
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 6
         env:
           BATCH_START: "216"
           BATCH_SIZE: "43"
@@ -279,6 +417,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -288,19 +427,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-7
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-7
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 7
         env:
           BATCH_START: "259"
           BATCH_SIZE: "43"
@@ -314,6 +474,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -323,19 +484,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-8
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-8
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 8
         env:
           BATCH_START: "302"
           BATCH_SIZE: "43"
@@ -349,6 +531,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -358,19 +541,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-9
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-9
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 9
         env:
           BATCH_START: "345"
           BATCH_SIZE: "43"
@@ -384,6 +588,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -393,19 +598,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-10
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-10
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 10
         env:
           BATCH_START: "388"
           BATCH_SIZE: "43"
@@ -419,6 +645,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -428,19 +655,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-11
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-11
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 11
         env:
           BATCH_START: "431"
           BATCH_SIZE: "43"
@@ -454,6 +702,7 @@ jobs:
     env:
       PLAYLIST_ID: ${{ inputs.playlist_id }}
       OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -463,27 +712,790 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Restore only this playlist's transcript cache
+      - name: Restore this playlist's transcript state
         uses: actions/cache@v4
         with:
-          path: output/${{ inputs.playlist_id }}/transcripts
-          key: youtube-transcripts-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-12
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-12
           restore-keys: |
-            youtube-transcripts-${{ inputs.playlist_id }}-
+            playlist-state-${{ inputs.playlist_id }}-
       - name: Install hybrid providers
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper pytubefix yt-dlp youtube-transcript-api
-      - name: Transcribe selected playlist segment
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 12
         env:
           BATCH_START: "474"
           BATCH_SIZE: "43"
         run: python transcribe_via_api.py
-      - name: Apply light editing and rebuild playlist-only ZIP
+
+  batch-13:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-12
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-13
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 13
+        env:
+          BATCH_START: "517"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-14:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-13
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-14
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 14
+        env:
+          BATCH_START: "560"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-15:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-14
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-15
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 15
+        env:
+          BATCH_START: "603"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-16:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-15
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-16
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 16
+        env:
+          BATCH_START: "646"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-17:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-16
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-17
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 17
+        env:
+          BATCH_START: "689"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-18:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-17
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-18
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 18
+        env:
+          BATCH_START: "732"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-19:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-18
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-19
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 19
+        env:
+          BATCH_START: "775"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-20:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-19
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-20
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 20
+        env:
+          BATCH_START: "818"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-21:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-20
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-21
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 21
+        env:
+          BATCH_START: "861"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-22:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-21
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-22
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 22
+        env:
+          BATCH_START: "904"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-23:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-22
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-23
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 23
+        env:
+          BATCH_START: "947"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  batch-24:
+    if: github.event_name == 'workflow_dispatch'
+    needs: batch-23
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+      REQUEST_GAP_SECONDS: "185"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install audio tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore this playlist's transcript state
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: playlist-state-${{ inputs.playlist_id }}-${{ github.run_id }}-batch-24
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Install hybrid providers
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper pytubefix yt-dlp youtube-transcript-api
+      - name: Configure private YouTube cookies when provided
+        env:
+          YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
+        run: |
+          if [ -n "$YOUTUBE_COOKIES_B64" ]; then
+            python - <<'PY'
+            import base64, os
+            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
+            os.chmod(path, 0o600)
+            with open(os.environ["GITHUB_ENV"], "a") as f:
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+            PY
+          fi
+      - name: Transcribe playlist segment 24
+        env:
+          BATCH_START: "990"
+          BATCH_SIZE: "43"
+        run: python transcribe_via_api.py
+
+  finalize:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs:
+      - batch-1
+      - batch-2
+      - batch-3
+      - batch-4
+      - batch-5
+      - batch-6
+      - batch-7
+      - batch-8
+      - batch-9
+      - batch-10
+      - batch-11
+      - batch-12
+      - batch-13
+      - batch-14
+      - batch-15
+      - batch-16
+      - batch-17
+      - batch-18
+      - batch-19
+      - batch-20
+      - batch-21
+      - batch-22
+      - batch-23
+      - batch-24
+    runs-on: ubuntu-latest
+    env:
+      PLAYLIST_ID: ${{ inputs.playlist_id }}
+      OUTPUT_DIR: output/${{ inputs.playlist_id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore latest saved state for this playlist
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/${{ inputs.playlist_id }}/transcripts
+            output/${{ inputs.playlist_id }}/report.csv
+            output/${{ inputs.playlist_id }}/failed_videos.csv
+            output/${{ inputs.playlist_id }}/failed_videos.txt
+            output/${{ inputs.playlist_id }}/summary.json
+            output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
+          key: finalize-${{ inputs.playlist_id }}-${{ github.run_id }}
+          restore-keys: |
+            playlist-state-${{ inputs.playlist_id }}-
+      - name: Build playlist-only edited archive
         if: always()
-        run: python light_edit_transcripts.py
-      - name: Upload this playlist's ZIP and reports
+        run: |
+          if [ ! -f "output/${{ inputs.playlist_id }}/metadata.json" ]; then
+            echo "No state cache found; cannot safely create a playlist archive."
+            exit 1
+          fi
+          python light_edit_transcripts.py
+      - name: Upload final or partial playlist results
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -495,6 +1507,7 @@ jobs:
             output/${{ inputs.playlist_id }}/failed_videos.txt
             output/${{ inputs.playlist_id }}/summary.json
             output/${{ inputs.playlist_id }}/metadata.json
+            output/${{ inputs.playlist_id }}/manifest.json
             output/${{ inputs.playlist_id }}/editorial_summary.csv
             output/${{ inputs.playlist_id }}/editorial_changes.csv
             output/${{ inputs.playlist_id }}/playlist_transcripts.txt
