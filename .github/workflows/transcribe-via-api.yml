@@ -115,7 +115,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 1
@@ -172,7 +172,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 2
@@ -229,7 +229,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 3
@@ -286,7 +286,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 4
@@ -343,7 +343,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 5
@@ -400,7 +400,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 6
@@ -457,7 +457,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 7
@@ -514,7 +514,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 8
@@ -571,7 +571,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 9
@@ -628,7 +628,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 10
@@ -685,7 +685,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 11
@@ -742,7 +742,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 12
@@ -799,7 +799,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 13
@@ -856,7 +856,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 14
@@ -913,7 +913,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 15
@@ -970,7 +970,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 16
@@ -1027,7 +1027,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 17
@@ -1084,7 +1084,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 18
@@ -1141,7 +1141,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 19
@@ -1198,7 +1198,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 20
@@ -1255,7 +1255,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 21
@@ -1312,7 +1312,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 22
@@ -1369,7 +1369,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 23
@@ -1426,7 +1426,7 @@ jobs:
                 f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
             os.chmod(path, 0o600)
             with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\\n")
+                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
             PY
           fi
       - name: Transcribe playlist segment 24
