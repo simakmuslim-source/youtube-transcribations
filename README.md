@@ -71,17 +71,17 @@ python main.py --playlist "URL_ПЛЕЙЛИСТА" --limit 3
 
 Для выбранного плейлиста `PLAYLIST_ID` программа создаёт отдельный каталог `output/<PLAYLIST_ID>/`:
 
-- `output/transcripts/` — отдельные текстовые файлы;
-- `output/report.csv` — статус, название, URL и ошибка для каждого видео;
-- `output/metadata.json` — метаданные плейлиста и видео;
-- `output/youtube-transcripts.zip` — архив транскрипций.
-- `output/playlist_transcripts.txt` — все оригинальные транскрипции одним TXT-файлом в порядке видео плейлиста.
+- `output/<PLAYLIST_ID>/transcripts/` — отдельные оригинальные TXT-файлы;
+- `output/<PLAYLIST_ID>/edited_transcripts/` — редакторские копии;
+- `output/<PLAYLIST_ID>/report.csv` и `metadata.json` — отчёты выбранного плейлиста;
+- `output/<PLAYLIST_ID>/youtube-transcripts.zip` — ZIP только этого плейлиста;
+- `output/<PLAYLIST_ID>/playlist_transcripts.txt` — объединённый TXT в порядке видео выбранного плейлиста.
 
-Повторный запуск пропускает уже созданные непустые TXT-файлы. Чтобы пересоздать результаты, удали соответствующие файлы из `output/transcripts/` или используй `--overwrite`.
+Повторный запуск пропускает уже созданные непустые TXT-файлы только внутри каталога того же плейлиста.
 
 ## Запуск через GitHub Actions (без установки на компьютер)
 
-В репозитории добавлен workflow `.github/workflows/transcribe.yml`. После добавления workflow он запускается автоматически; последующие запуски можно делать вручную:
+В репозитории используется workflow `.github/workflows/transcribe-via-api.yml`. Изменения кода запускают только проверку изоляции; сама транскрибация стартует вручную:
 
 1. Открой вкладку [Actions](https://github.com/simakmuslim-source/youtube-transcribations/actions).
 2. Выбери **YouTube playlist transcription (isolated per playlist)**.
@@ -101,7 +101,7 @@ GitHub Actions может быть заблокирован YouTube, даже е
 2. Закодируйте файл в Base64 локально, не отправляя его в чат и не добавляя в репозиторий. Например, в Linux/macOS: `base64 -w 0 cookies.txt` (на macOS без `-w 0`).
 3. В GitHub откройте **Settings → Secrets and variables → Actions → New repository secret**.
 4. Имя секрета: `YOUTUBE_COOKIES_B64`. В значение вставьте Base64-строку.
-5. Запустите workflow повторно через **Actions → Transcribe YouTube playlist → Run workflow**.
+5. Запустите workflow повторно через **Actions → YouTube playlist transcription (isolated per playlist) → Run workflow**.
 
 Cookies дают доступ к вашей сессии YouTube: никогда не публикуйте их, не помещайте в код и удалите/обновите их, если они случайно раскрылись. Даже с cookies YouTube может блокировать запросы; тогда потребуется запуск с компьютера/сети, где YouTube доступен.
 
