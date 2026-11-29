@@ -73,37 +73,30 @@ def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
         writer.writerows(rows)
 
 
-def build_combined_playlist() -> None:
-    """Combine original transcript files in playlist order without editing their text."""
+def load_current_rows() -> list[dict]:
+    """Only rows in the current playlist manifest are eligible for output."""
     metadata_path = OUT / "metadata.json"
-    rows = []
-    if metadata_path.is_file():
-        try:
-            payload = json.loads(metadata_path.read_text(encoding="utf-8"))
-            rows = payload.get("videos", [])
-        except (json.JSONDecodeError, OSError):
-            rows = []
+    if not metadata_path.is_file():
+        raise RuntimeError("metadata.json is missing; refusing to package an unscoped transcript directory")
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+    rows = payload.get("videos")
+    if not isinstance(rows, list):
+        raise RuntimeError("metadata.json does not contain a valid videos list")
+    return rows
 
-    def playlist_order(path: Path) -> tuple[int, str]:
-        match = re.match(r"^(\d+)_", path.name)
-        return (int(match.group(1)) if match else 10**9, path.name.casefold())
 
-    by_name = {path.name: path for path in ORIGINALS.glob("*.txt")}
-    ordered = []
-    seen = set()
+def build_combined_playlist(rows: list[dict]) -> list[Path]:
+    """Combine only successful transcripts named by the current playlist manifest."""
+    chunks, included = [], []
     for row in sorted(rows, key=lambda item: int(item.get("playlist_index") or 10**9)):
+        if row.get("status") != "ok":
+            continue
         filename = Path(row.get("transcript_file") or "").name
-        source = by_name.get(filename)
-        if source and source not in seen and source.stat().st_size:
-            ordered.append((source, row))
-            seen.add(source)
-
-    for source in sorted(ORIGINALS.glob("*.txt"), key=playlist_order):
-        if source not in seen and source.stat().st_size:
-            ordered.append((source, {}))
-
-    chunks = []
-    for source, row in ordered:
+        if not filename:
+            continue
+        source = ORIGINALS / filename
+        if not source.is_file() or source.stat().st_size == 0:
+            continue
         title = (row.get("title") or source.stem).strip()
         url = (row.get("url") or "").strip()
         header = [f"ВИДЕО: {title}"]
@@ -112,33 +105,58 @@ def build_combined_playlist() -> None:
         header.append("=" * 72)
         transcript = source.read_text(encoding="utf-8", errors="replace").strip("\ufeff\r\n")
         chunks.append("\n".join(header) + "\n\n" + transcript)
-    combined = OUT / "playlist_transcripts.txt"
-    combined.write_text(
-        ("\n\n\n".join(chunks) + "\n") if chunks else
-        "Транскрипции пока не созданы.\n",
+        included.append(source)
+    (OUT / "playlist_transcripts.txt").write_text(
+        ("\n\n\n".join(chunks) + "\n") if chunks else "Транскрипции пока не созданы.\n",
         encoding="utf-8",
     )
-    print(f"Combined playlist TXT: {len(ordered)} transcript(s) in playlist order.")
+    print(f"Combined playlist TXT: {len(included)} transcript(s) in playlist order.")
+    return included
 
 
-def rebuild_zip() -> None:
-    build_combined_playlist()
-    archive_path = OUT / "youtube-transcripts.zip"
+def rebuild_zip(rows: list[dict], included: list[Path]) -> None:
     candidates = []
-    for folder, archive_folder in ((ORIGINALS, "transcripts"), (EDITED, "edited_transcripts")):
-        if folder.exists():
-            candidates.extend((path, f"{archive_folder}/{path.name}") for path in sorted(folder.glob("*.txt")))
+    for path in included:
+        candidates.append((path, f"transcripts/{path.name}"))
+        edited = EDITED / path.name
+        if edited.is_file():
+            candidates.append((edited, f"edited_transcripts/{edited.name}"))
     report_names = [
         "report.csv", "failed_videos.csv", "failed_videos.txt", "summary.json",
-        "metadata.json", "editorial_summary.csv", "editorial_changes.csv",
-        "playlist_transcripts.txt",
+        "metadata.json", "manifest.json", "editorial_summary.csv",
+        "editorial_changes.csv", "playlist_transcripts.txt",
     ]
     candidates.extend((OUT / name, name) for name in report_names if (OUT / name).is_file())
-    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(OUT / "youtube-transcripts.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for path, archive_name in candidates:
             archive.write(path, archive_name)
 
 
+def main() -> int:
+    if not ORIGINALS.exists():
+        print(f"No original transcripts directory found: {ORIGINALS}")
+        return 1
+    try:
+        rows = load_current_rows()
+    except Exception as exc:
+        print(f"Refusing unscoped editorial processing: {exc}")
+        return 2
+    EDITED.mkdir(parents=True, exist_ok=True)
+    summary_rows: list[dict] = []
+    change_rows: list[dict] = []
+    included = []
+
+    for row in sorted(rows, key=lambda item: int(item.get("playlist_index") or 10**9)):
+        if row.get("status") != "ok":
+            continue
+        filename = Path(row.get("transcript_file") or "").name
+        if not filename:
+            continue
+        source = ORIGINALS / filename
+        if not source.is_file() or source.stat().st_size == 0:
+            continue
+        included.append(source)
+        original = source.read_text(encoding="utf-8", errors="replace")
 def main() -> int:
     if not ORIGINALS.exists():
         print(f"No original transcripts directory found: {ORIGINALS}")
@@ -178,7 +196,8 @@ def main() -> int:
         change_rows,
         ["file", "edited_file", "rule", "description", "before", "after"],
     )
-    rebuild_zip()
+    combined_sources = build_combined_playlist(rows)
+    rebuild_zip(rows, combined_sources)
     print(
         f"Light editing complete: {len(summary_rows)} files; "
         f"{sum(row['change_count'] for row in summary_rows)} formatting changes. "
