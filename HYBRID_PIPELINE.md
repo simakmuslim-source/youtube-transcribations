@@ -9,7 +9,7 @@ This repository uses several independent ways to collect a transcript. Each vide
 3. **Audio download and local speech recognition** — the script first tries pytubefix; if that fails, it tries yt-dlp. The downloaded audio is transcribed with faster-whisper (small, CPU/int8).
 4. **Failure report** — if every provider fails, the entry is preserved with the video title, ID, link, and diagnostics for all attempted stages.
 
-The original transcription text is written to `output/transcripts/` and is never modified by the editor. After the transcription pass, `light_edit_transcripts.py` creates a separate `output/edited_transcripts/` copy. This deliberately conservative pass only normalizes whitespace and spacing around existing punctuation; it does not replace words, change word order, or rewrite legal terminology. Whisper output is automatic speech recognition, so it can differ from the source video's subtitles; the source column identifies how each original text was produced.
+The original transcription text is written to `output/<PLAYLIST_ID>/transcripts/` and is never modified by the editor. After the transcription pass, `light_edit_transcripts.py` creates a separate `output/<PLAYLIST_ID>/edited_transcripts/` copy. This deliberately conservative pass only normalizes whitespace and spacing around existing punctuation; it does not replace words, change word order, or rewrite legal terminology. Whisper output is automatic speech recognition, so it can differ from the source video's subtitles; the source column identifies how each original text was produced.
 
 ## Light editing outputs
 
@@ -22,7 +22,7 @@ This is a no-paid-API implementation: it uses Python's standard library, so it a
 
 ## Output files
 
-The GitHub Actions artifact youtube-transcripts-super-hybrid contains:
+The GitHub Actions artifact `youtube-transcripts-<PLAYLIST_ID>` contains:
 
 - youtube-transcripts.zip — all successful TXT files plus the reports below.
 - report.csv — one row for every video in the playlist, including pending/in-progress/error states.
@@ -31,7 +31,7 @@ The GitHub Actions artifact youtube-transcripts-super-hybrid contains:
 - summary.json — counts and details for incomplete videos.
 - metadata.json — playlist metadata and one structured record per video.
 
-The workflow also caches completed transcript text files, so a later run can reuse files it already has. Artifacts are retained for 30 days.
+The workflow caches the transcript files, manifest, and per-video report state under the selected playlist ID. Every batch in one run uses the same manifest snapshot. A finalization job runs even if a transcription batch fails and uploads the best available partial archive. ZIP contents are selected strictly from successful rows in the current manifest; stale files left in the cache are excluded. Artifacts are retained for 30 days.
 
 ## Why FastAPI is not part of the batch job
 
