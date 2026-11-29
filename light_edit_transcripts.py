@@ -157,43 +157,26 @@ def main() -> int:
             continue
         included.append(source)
         original = source.read_text(encoding="utf-8", errors="replace")
-def main() -> int:
-    if not ORIGINALS.exists():
-        print(f"No original transcripts directory found: {ORIGINALS}")
-        return 1
-    EDITED.mkdir(parents=True, exist_ok=True)
-    summary_rows: list[dict] = []
-    change_rows: list[dict] = []
-
-    for source in sorted(ORIGINALS.glob("*.txt")):
-        original = source.read_text(encoding="utf-8", errors="replace")
         edited, changes = apply_rules(original, source.name)
         destination = EDITED / source.name
         destination.write_text(edited, encoding="utf-8")
         summary_rows.append({
-            "file": source.name,
-            "edited_file": str(destination),
+            "file": source.name, "edited_file": str(destination),
             "status": "changed" if changes else "unchanged",
-            "change_count": len(changes),
-            "original_characters": len(original),
+            "change_count": len(changes), "original_characters": len(original),
             "edited_characters": len(edited.rstrip("\n")),
             "editing_scope": "whitespace and punctuation spacing only",
         })
         for change in changes:
-            change_rows.append({
-                **change,
-                "edited_file": str(destination),
-            })
+            change_rows.append({**change, "edited_file": str(destination)})
 
     write_csv(
-        OUT / "editorial_summary.csv",
-        summary_rows,
+        OUT / "editorial_summary.csv", summary_rows,
         ["file", "edited_file", "status", "change_count", "original_characters",
          "edited_characters", "editing_scope"],
     )
     write_csv(
-        OUT / "editorial_changes.csv",
-        change_rows,
+        OUT / "editorial_changes.csv", change_rows,
         ["file", "edited_file", "rule", "description", "before", "after"],
     )
     combined_sources = build_combined_playlist(rows)
