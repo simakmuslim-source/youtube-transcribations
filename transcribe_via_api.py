@@ -37,7 +37,7 @@ API_RETRY_SECONDS = 60
 
 FIELDS = [
     "playlist_index", "video_id", "title", "url", "status", "source",
-    "transcript_file", "download_method", "attempted_at",
+    "transcript_file", "download_method", "transcript_language", "attempted_at",
     "api_error", "captions_error", "pytubefix_error", "yt_dlp_error",
     "whisper_error", "error",
 ]
@@ -81,12 +81,21 @@ def text_from_payload(payload) -> str:
     return ""
 
 
-def fetch_transcript_api(video_id: str) -> str:
+def fetch_transcript_api(video_id: str) -> tuple[str, str]:
     """Try the public transcript endpoint first; retry only transient errors."""
     global _API_RATE_LIMITED
     if _API_RATE_LIMITED:
         raise RuntimeError("Public transcript API skipped: rate limit was reached earlier in this run")
-    query = urllib.parse.urlencode({"video_url": video_id})
+    cooldown_path = OUTPUT_DIR / "api_rate_limit.json"
+    if cooldown_path.is_file():
+        try:
+            reset_at = float(json.loads(cooldown_path.read_text(encoding="utf-8")).get("reset_at", 0))
+            if reset_at > time.time():
+                raise RuntimeError(f"Public transcript API cooldown active until {datetime.fromtimestamp(reset_at, timezone.utc).isoformat()}")
+            cooldown_path.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError):
+            pass
+    query = urllib.parse.urlencode({"video_url": video_id, "lang": "ru"})
     url = "https://api.freetranscriptapi.com/v1/transcript?" + query
     last_error = None
     for attempt in range(1, API_MAX_ATTEMPTS + 1):
@@ -98,7 +107,8 @@ def fetch_transcript_api(video_id: str) -> str:
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
             transcript = text_from_payload(payload)
             if transcript:
-                return transcript
+                language = payload.get("language", "") if isinstance(payload, dict) else ""
+                return transcript, str(language or "unknown")
             raise RuntimeError(
                 "API returned no transcript text: "
                 + json.dumps(payload, ensure_ascii=False)[:500]
@@ -108,6 +118,14 @@ def fetch_transcript_api(video_id: str) -> str:
             last_error = RuntimeError(f"HTTP {exc.code}: {detail}")
             if exc.code == 429:
                 _API_RATE_LIMITED = True
+                try:
+                    reset_at = float(exc.headers.get("X-RateLimit-Reset", 0))
+                except (TypeError, ValueError):
+                    reset_at = 0
+                if reset_at <= time.time():
+                    reset_at = time.time() + 3600
+                cooldown_path.parent.mkdir(parents=True, exist_ok=True)
+                cooldown_path.write_text(json.dumps({"reset_at": reset_at, "recorded_at": now_utc()}, indent=2), encoding="utf-8")
                 raise RuntimeError(
                     f"HTTP 429: public transcript API rate limit reached; "
                     f"disabled for the rest of this run: {detail}"
@@ -144,7 +162,7 @@ def caption_items_to_text(items) -> str:
     return " ".join(parts).strip()
 
 
-def fetch_youtube_captions(video_id: str) -> str:
+def fetch_youtube_captions(video_id: str) -> tuple[str, str]:
     """Second source: YouTube's own captions, preferring Russian and then English."""
     from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -153,7 +171,7 @@ def fetch_youtube_captions(video_id: str) -> str:
         fetched = api.fetch(video_id, languages=["ru", "en"])
         text = caption_items_to_text(fetched)
         if text:
-            return text
+            return text, str(getattr(fetched, "language_code", "ru"))
     except Exception as preferred_error:
         print(f"  Preferred caption language lookup failed: {preferred_error}", flush=True)
 
@@ -174,7 +192,7 @@ def fetch_youtube_captions(video_id: str) -> str:
     text = caption_items_to_text(fetched)
     if not text:
         raise RuntimeError("YouTube caption track contained no text")
-    return text
+    return text, str(getattr(selected, "language_code", "unknown"))
 
 
 def download_audio_pytubefix(video_id: str, directory: Path) -> Path:
@@ -225,7 +243,7 @@ def get_whisper_model():
     return _WHISPER_MODEL
 
 
-def fetch_with_whisper(video_id: str) -> tuple[str, str, str, str]:
+def fetch_with_whisper(video_id: str) -> tuple[str, str, str, str, str]:
     """Third source: download audio, using two downloaders, then local Whisper."""
     import_errors = []
     with tempfile.TemporaryDirectory(prefix="youtube-transcribations-") as tmp:
@@ -267,7 +285,7 @@ def fetch_with_whisper(video_id: str) -> tuple[str, str, str, str]:
             f"downloader={method}",
             flush=True,
         )
-        return text, method, pytubefix_error, yt_dlp_error
+        return text, method, pytubefix_error, yt_dlp_error, str(getattr(info, "language", "unknown"))
 
 
 def resolve_title_from_oembed(video_id: str, fallback_title: str) -> str:
@@ -482,6 +500,7 @@ def main() -> int:
             "source": old.get("source", ""),
             "transcript_file": str(Path("transcripts") / stable_path.name),
             "download_method": old.get("download_method", ""),
+            "transcript_language": old.get("transcript_language", ""),
             "attempted_at": old.get("attempted_at", ""),
             "api_error": old.get("api_error", ""),
             "captions_error": old.get("captions_error", ""),
@@ -518,17 +537,20 @@ def main() -> int:
         persist_reports(out, rows)
         try:
             try:
-                text = fetch_transcript_api(video_id)
+                text, language = fetch_transcript_api(video_id)
                 row["source"] = "freetranscriptapi"
+                row["transcript_language"] = language
             except Exception as api_error:
                 row["api_error"] = f"{type(api_error).__name__}: {api_error}"[:1500]
                 try:
-                    text = fetch_youtube_captions(video_id)
+                    text, language = fetch_youtube_captions(video_id)
                     row["source"] = "youtube-transcript-api"
+                    row["transcript_language"] = language
                 except Exception as captions_error:
                     row["captions_error"] = f"{type(captions_error).__name__}: {captions_error}"[:1500]
-                    text, method, pytubefix_error, yt_dlp_error = fetch_with_whisper(video_id)
+                    text, method, pytubefix_error, yt_dlp_error, language = fetch_with_whisper(video_id)
                     row["source"] = "faster-whisper-small"
+                    row["transcript_language"] = language
                     row["download_method"] = method
                     row["pytubefix_error"] = pytubefix_error
                     row["yt_dlp_error"] = yt_dlp_error
