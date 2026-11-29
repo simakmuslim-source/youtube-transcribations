@@ -402,8 +402,12 @@ def persist_reports(out: Path, rows: list[dict]) -> None:
             "title": PLAYLIST_TITLE,
             "id": PLAYLIST_ID,
             "webpage_url": PLAYLIST_URL,
-            "video_count_found": len(VIDEOS),
+            "video_count_found": len(rows),
         },
+        "fingerprint": (
+            json.loads((out / "manifest.json").read_text(encoding="utf-8")).get("fingerprint")
+            if (out / "manifest.json").is_file() else ""
+        ),
         "videos": rows,
     }
     (out / "metadata.json").write_text(
