@@ -544,7 +544,7 @@ def main() -> int:
             print(f"  FAILED: {row['title']} ({video_id}) — {row['error']}", flush=True)
         finally:
             persist_reports(out, rows)
-        if index < batch_end - 1 and REQUEST_GAP_SECONDS > 0:
+        if index < batch_end - 1 and REQUEST_GAP_SECONDS > 0 and not _API_RATE_LIMITED:
             time.sleep(REQUEST_GAP_SECONDS)
 
     persist_reports(out, rows)
