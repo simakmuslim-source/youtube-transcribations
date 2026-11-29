@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import zipfile
 from pathlib import Path
 
-OUT = Path("output")
+OUT = Path(os.environ.get("OUTPUT_DIR", "output"))
 ORIGINALS = OUT / "transcripts"
 EDITED = OUT / "edited_transcripts"
 
