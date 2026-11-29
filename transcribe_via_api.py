@@ -453,6 +453,12 @@ def main() -> int:
         print(f"Could not create playlist manifest: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     print(f"Selected playlist: {PLAYLIST_TITLE} ({PLAYLIST_ID}); {len(all_videos)} videos; manifest={fingerprint[:12]}", flush=True)
+    if len(all_videos) > 24 * 43:
+        print(
+            f"WARNING: this workflow has 24 batches (1032 videos); "
+            f"{len(all_videos) - 24 * 43} video(s) beyond that capacity remain pending.",
+            flush=True,
+        )
 
     previous = {}
     report_path = out / "report.csv"
