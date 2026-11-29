@@ -446,9 +446,9 @@ def discover_additional_playlist(url: str) -> tuple[str, list[tuple[str, str]]]:
 
 def load_manifest(out: Path) -> tuple[str, list[tuple[str, str]], str]:
     """Create one immutable playlist snapshot per workflow run."""
-    run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    run_id = os.environ.get("GITHUB_RUN_ID")
     manifest_path = out / "manifest.json"
-    if manifest_path.is_file():
+    if run_id and manifest_path.is_file():
         try:
             saved = json.loads(manifest_path.read_text(encoding="utf-8"))
             if saved.get("run_id") == run_id and saved.get("playlist_id") == PLAYLIST_ID:
@@ -463,7 +463,7 @@ def load_manifest(out: Path) -> tuple[str, list[tuple[str, str]], str]:
     canonical = json.dumps(videos, ensure_ascii=False, separators=(",", ":"))
     fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     manifest = {
-        "run_id": run_id, "playlist_id": PLAYLIST_ID, "playlist_title": title,
+        "run_id": run_id or f"local-{now_utc()}", "playlist_id": PLAYLIST_ID, "playlist_title": title,
         "playlist_url": PLAYLIST_URL, "fingerprint": fingerprint,
         "video_count": len(videos),
         "videos": [
