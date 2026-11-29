@@ -19,8 +19,9 @@ permissions:
   actions: read
 
 concurrency:
-  group: playlist-transcription-${{ inputs.playlist_id }}
-  cancel-in-progress: false
+  # Also supersedes older runs created by the previous shared-playlist workflow.
+  group: playlist-transcription-resumable-v4
+  cancel-in-progress: true
 
 jobs:
   validate-editor:
