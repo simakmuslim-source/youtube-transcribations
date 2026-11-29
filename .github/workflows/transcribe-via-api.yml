@@ -1,6 +1,11 @@
 name: YouTube playlist transcription (isolated per playlist)
 
 on:
+  push:
+    paths:
+      - ".github/workflows/transcribe-via-api.yml"
+      - "transcribe_via_api.py"
+      - "light_edit_transcripts.py"
   workflow_dispatch:
     inputs:
       playlist_id:
@@ -57,6 +62,7 @@ jobs:
           PY
 
   batch-1:
+    if: github.event_name == 'workflow_dispatch'
     needs: validate-editor
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -91,6 +97,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-2:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-1
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -125,6 +132,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-3:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-2
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -159,6 +167,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-4:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-3
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -193,6 +202,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-5:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-4
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -227,6 +237,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-6:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-5
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -261,6 +272,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-7:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-6
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -295,6 +307,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-8:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-7
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -329,6 +342,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-9:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-8
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -363,6 +377,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-10:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-9
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -397,6 +412,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-11:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-10
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -431,6 +447,7 @@ jobs:
         run: python transcribe_via_api.py
 
   batch-12:
+    if: github.event_name == 'workflow_dispatch'
     needs: batch-11
     runs-on: ubuntu-latest
     timeout-minutes: 360
