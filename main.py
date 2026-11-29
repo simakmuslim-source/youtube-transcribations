@@ -62,14 +62,15 @@ def clean_caption_file(path: Path) -> str:
     """Remove subtitle timing/markup while retaining spoken words and repeated captions."""
     text = path.read_text(encoding="utf-8", errors="replace")
     lines: list[str] = []
-    previous = None
-    for raw in text.splitlines():
+    raw_lines = text.splitlines()
+    for index, raw in enumerate(raw_lines):
         line = raw.strip().lstrip("\ufeff")
         if not line:
             continue
         if line.upper().startswith(("WEBVTT", "NOTE", "STYLE", "REGION")):
             continue
-        if line.isdigit():
+        # SRT cue numbers are structural only when followed by a timing line.
+        if line.isdigit() and index + 1 < len(raw_lines) and "-->" in raw_lines[index + 1]:
             continue
         if "-->" in line:
             continue
@@ -82,12 +83,8 @@ def clean_caption_file(path: Path) -> str:
         line = re.sub(r"\s+", " ", line).strip()
         if not line:
             continue
-        # YouTube auto-captions often repeat the previous rolling caption.
-        # Only remove an exact consecutive duplicate line, not repeated words in a sentence.
-        if line == previous:
-            continue
+        # Keep repeated caption lines: identical consecutive words may be genuinely spoken.
         lines.append(line)
-        previous = line
     return "\n".join(lines).strip()
 
 
@@ -238,7 +235,7 @@ def transcribe_whisper(video_url: str, video_id: str, temp_dir: Path,
         condition_on_previous_text=True,
     )
     text_parts = [segment.text for segment in segments]
-    transcript = "".join(text_parts).strip()
+    transcript = " ".join(part.strip() for part in text_parts if part.strip()).strip()
     if not transcript:
         raise RuntimeError("Whisper не вернул текст.")
     detected = getattr(info, "language", None) or language or "auto"
@@ -255,11 +252,17 @@ def write_report(path: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def build_zip(transcripts_dir: Path, output_dir: Path, report_path: Path,
-              metadata_path: Path) -> Path:
+              metadata_path: Path, rows: list[dict[str, Any]]) -> Path:
+    """Package only transcript paths referenced by the current playlist report."""
     archive_path = output_dir / "youtube-transcripts.zip"
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(transcripts_dir.glob("*.txt")):
-            archive.write(path, arcname=f"transcripts/{path.name}")
+        for row in rows:
+            if row.get("status") not in ("ok", "skipped-existing"):
+                continue
+            filename = Path(row.get("transcript_file") or "").name
+            path = transcripts_dir / filename
+            if filename and path.is_file() and path.stat().st_size:
+                archive.write(path, arcname=f"transcripts/{path.name}")
         for path in (report_path, metadata_path):
             if path.exists():
                 archive.write(path, arcname=path.name)
@@ -284,7 +287,13 @@ def main() -> int:
                         help="Delay in seconds between videos (default: 1)")
     args = parser.parse_args()
 
-    output_dir = Path(args.output).resolve()
+    parsed_playlist = urlparse(args.playlist)
+    playlist_id = parse_qs(parsed_playlist.query).get("list", [""])[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,80}", playlist_id):
+        print("Некорректная ссылка: не найден ID плейлиста (list=...).", file=sys.stderr)
+        return 1
+    base_output = Path(args.output).resolve()
+    output_dir = base_output if base_output.name == playlist_id else base_output / playlist_id
     transcripts_dir = output_dir / "transcripts"
     temp_dir = output_dir / "tmp"
     transcripts_dir.mkdir(parents=True, exist_ok=True)
@@ -357,7 +366,7 @@ def main() -> int:
             time.sleep(args.delay)
 
     write_report(report_path, rows)
-    archive_path = build_zip(transcripts_dir, output_dir, report_path, metadata_path)
+    archive_path = build_zip(transcripts_dir, output_dir, report_path, metadata_path, rows)
     succeeded = sum(row["status"] == "ok" for row in rows)
     skipped = sum(row["status"] == "skipped-existing" for row in rows)
     print("\nГотово.")
