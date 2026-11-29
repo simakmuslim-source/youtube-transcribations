@@ -132,16 +132,34 @@ def select_caption_language(available: dict[str, Any], requested: str) -> str | 
     if not available:
         return None
     keys = list(available.keys())
-    priorities = [requested, f"{requested}-orig", "ru", "ru-orig", "en", "en-orig"]
-    for language in priorities:
+
+    def first_variant(language: str) -> str | None:
+        return next(
+            (key for key in keys if key == language or key.startswith(language + "-")),
+            None,
+        )
+
+    # Prefer the exact requested language, then its regional/legacy variants.
+    for language in (requested, f"{requested}-orig"):
         if language in available:
             return language
-    # Use a language variant such as ru-xxxxx if exact language isn't available.
-    for language in priorities:
-        prefix = language.split("-")[0]
-        match = next((key for key in keys if key == prefix or key.startswith(prefix + "-")), None)
-        if match:
-            return match
+    requested_variant = first_variant(requested)
+    if requested_variant:
+        return requested_variant
+
+    # Russian is the primary target; English is only the next fallback.
+    for language in ("ru", "ru-orig"):
+        if language in available:
+            return language
+    russian_variant = first_variant("ru")
+    if russian_variant:
+        return russian_variant
+    for language in ("en", "en-orig"):
+        if language in available:
+            return language
+    english_variant = first_variant("en")
+    if english_variant:
+        return english_variant
     return keys[0] if keys else None
 
 
