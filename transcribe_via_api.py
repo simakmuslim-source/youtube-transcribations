@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -30,7 +31,7 @@ PLAYLIST_TITLE = os.environ.get(
 )
 PLAYLIST_URL = f"https://www.youtube.com/playlist?list={PLAYLIST_ID}"
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", f"output/{PLAYLIST_ID}"))
-REQUEST_GAP_SECONDS = 185
+REQUEST_GAP_SECONDS = int(os.environ.get("REQUEST_GAP_SECONDS", "185"))
 API_MAX_ATTEMPTS = 2
 API_RETRY_SECONDS = 60
 
@@ -230,8 +231,12 @@ def download_audio_ytdlp(video_id: str, directory: Path) -> Path:
     command = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings",
         "--retries", "2", "--fragment-retries", "2",
-        "-f", "bestaudio/best", "-o", output_template, video_url(video_id),
+        "-f", "bestaudio/best", "-o", output_template,
     ]
+    cookie_file = os.environ.get("YOUTUBE_COOKIES_FILE")
+    if cookie_file and Path(cookie_file).is_file():
+        command.extend(["--cookies", cookie_file])
+    command.append(video_url(video_id))
     result = subprocess.run(
         command, capture_output=True, text=True, timeout=1200, check=False
     )
@@ -407,20 +412,21 @@ def persist_reports(out: Path, rows: list[dict]) -> None:
 
 
 def discover_additional_playlist(url: str) -> tuple[str, list[tuple[str, str]]]:
-    """Read only the selected playlist and return its title and ordered videos."""
+    """Read one selected playlist in its current order, including optional cookies."""
     command = [
         sys.executable, "-m", "yt_dlp", "--flat-playlist",
-        "--dump-single-json", "--skip-download", url,
+        "--dump-single-json", "--skip-download", "--no-warnings",
     ]
-    result = subprocess.run(
-        command, capture_output=True, text=True, timeout=300, check=False
-    )
+    cookie_file = os.environ.get("YOUTUBE_COOKIES_FILE")
+    if cookie_file and Path(cookie_file).is_file():
+        command.extend(["--cookies", cookie_file])
+    command.append(url)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
     if result.returncode != 0:
         details = (result.stderr or result.stdout or "yt-dlp failed")[-1200:]
         raise RuntimeError(f"Could not read selected playlist {url}: {details}")
     payload = json.loads(result.stdout)
-    videos = []
-    seen = set()
+    videos, seen = [], set()
     for entry in payload.get("entries") or []:
         if not isinstance(entry, dict):
             continue
@@ -431,178 +437,161 @@ def discover_additional_playlist(url: str) -> tuple[str, list[tuple[str, str]]]:
             if video_id not in seen:
                 videos.append((video_id, str(title)))
                 seen.add(video_id)
-    title = payload.get("title") or PLAYLIST_ID
-    return str(title), videos
+    return str(payload.get("title") or PLAYLIST_ID), videos
+
+
+def load_manifest(out: Path) -> tuple[str, list[tuple[str, str]], str]:
+    """Create one immutable playlist snapshot per workflow run."""
+    run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    manifest_path = out / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            saved = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if saved.get("run_id") == run_id and saved.get("playlist_id") == PLAYLIST_ID:
+                items = [(v["video_id"], v["title"]) for v in saved["videos"]]
+                if items:
+                    return saved["playlist_title"], items, saved["fingerprint"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    title, videos = discover_additional_playlist(PLAYLIST_URL)
+    if not videos:
+        raise RuntimeError(f"No videos were found in selected playlist {PLAYLIST_ID}")
+    canonical = json.dumps(videos, ensure_ascii=False, separators=(",", ":"))
+    fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    manifest = {
+        "run_id": run_id, "playlist_id": PLAYLIST_ID, "playlist_title": title,
+        "playlist_url": PLAYLIST_URL, "fingerprint": fingerprint,
+        "video_count": len(videos),
+        "videos": [
+            {"playlist_index": i, "video_id": vid, "title": name, "url": video_url(vid)}
+            for i, (vid, name) in enumerate(videos, 1)
+        ],
+        "created_at_utc": now_utc(),
+    }
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return title, videos, fingerprint
+
 
 def main() -> int:
     global PLAYLIST_TITLE
     if not re.fullmatch(r"[A-Za-z0-9_-]{10,80}", PLAYLIST_ID):
-        raise ValueError(
-            "PLAYLIST_ID must be a YouTube playlist ID or playlist URL containing list=..."
-        )
-
+        raise ValueError("PLAYLIST_ID must be a YouTube playlist ID or playlist URL containing list=...")
     out = OUTPUT_DIR
     transcripts_dir = out / "transcripts"
     transcripts_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        PLAYLIST_TITLE, all_videos, fingerprint = load_manifest(out)
+    except Exception as exc:
+        print(f"Could not create playlist manifest: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    print(f"Selected playlist: {PLAYLIST_TITLE} ({PLAYLIST_ID}); {len(all_videos)} videos; manifest={fingerprint[:12]}", flush=True)
 
-    if PLAYLIST_ID == DEFAULT_PLAYLIST_ID:
-        all_videos = list(VIDEOS)
-    else:
-        print(f"Reading selected playlist only: {PLAYLIST_URL}", flush=True)
-        PLAYLIST_TITLE, all_videos = discover_additional_playlist(PLAYLIST_URL)
-    if not all_videos:
-        raise RuntimeError(f"No videos were found in selected playlist {PLAYLIST_ID}")
-    print(
-        f"Selected playlist: {PLAYLIST_TITLE} ({PLAYLIST_ID}); "
-        f"{len(all_videos)} unique video(s). Output: {out}",
-        flush=True,
-    )
+    previous = {}
+    report_path = out / "report.csv"
+    if report_path.is_file():
+        try:
+            with report_path.open(encoding="utf-8-sig", newline="") as handle:
+                previous = {row.get("video_id"): row for row in csv.DictReader(handle) if row.get("video_id")}
+        except (OSError, csv.Error):
+            previous = {}
 
     rows = []
     for index, (video_id, title) in enumerate(all_videos, 1):
-        output_path = transcripts_dir / f"{index:04d}_{video_id}_{safe_name(title)}.txt"
-        rows.append({
-            "playlist_index": index,
-            "video_id": video_id,
-            "title": title,
-            "url": video_url(video_id),
-            "status": "pending",
-            "source": "",
-            "transcript_file": str(output_path),
-            "download_method": "",
-            "attempted_at": "",
-            "api_error": "",
-            "captions_error": "",
-            "pytubefix_error": "",
-            "yt_dlp_error": "",
-            "whisper_error": "",
-            "error": "",
-        })
-    # Mark recovered transcripts before writing reports, including files outside this batch.
-    for row in rows:
-        existing = Path(row["transcript_file"])
-        if existing.exists() and existing.stat().st_size > 0:
+        stable_path = transcripts_dir / f"{video_id}.txt"
+        legacy = sorted(transcripts_dir.glob(f"*_{video_id}_*.txt"))
+        if not stable_path.is_file() and legacy:
+            stable_path.write_bytes(legacy[0].read_bytes())
+        old = previous.get(video_id, {})
+        row = {
+            "playlist_index": index, "video_id": video_id, "title": title,
+            "url": video_url(video_id), "status": old.get("status", "pending"),
+            "source": old.get("source", ""),
+            "transcript_file": str(Path("transcripts") / stable_path.name),
+            "download_method": old.get("download_method", ""),
+            "attempted_at": old.get("attempted_at", ""),
+            "api_error": old.get("api_error", ""),
+            "captions_error": old.get("captions_error", ""),
+            "pytubefix_error": old.get("pytubefix_error", ""),
+            "yt_dlp_error": old.get("yt_dlp_error", ""),
+            "whisper_error": old.get("whisper_error", ""),
+            "error": old.get("error", ""),
+        }
+        if stable_path.is_file() and stable_path.stat().st_size:
             row["status"] = "ok"
-            row["source"] = "cached-transcript"
+            row["source"] = old.get("source") or "cached-transcript"
+            row["error"] = ""
+        elif row["status"] == "ok":
+            row["status"] = "pending"
+            row["source"] = ""
+        rows.append(row)
 
-    persist_reports(out, rows)
-
-    total = len(rows)
     batch_start = max(1, int(os.environ.get("BATCH_START", "1")))
-    batch_size = max(1, int(os.environ.get("BATCH_SIZE", str(total))))
-    batch_start_index = batch_start - 1
-    batch_end_index = min(total, batch_start_index + batch_size)
-    print(
-        f"Processing playlist indexes {batch_start_index + 1}-{batch_end_index} "
-        f"of {total}; existing transcripts will be preserved.",
-        flush=True,
-    )
-    for index, row in enumerate(rows):
-        if not (batch_start_index <= index < batch_end_index):
-            continue
+    batch_size = max(1, int(os.environ.get("BATCH_SIZE", str(len(rows)))))
+    batch_end = min(len(rows), batch_start - 1 + batch_size)
+    print(f"Processing indexes {batch_start}-{batch_end} of {len(rows)}", flush=True)
+
+    for index in range(batch_start - 1, batch_end):
+        row = rows[index]
         video_id = row["video_id"]
-        title = row["title"]
-        output_path = Path(row["transcript_file"])
-        print(f"[{index + 1}/{total}] {title}", flush=True)
-        if output_path.exists() and output_path.stat().st_size > 0:
+        output_path = transcripts_dir / f"{video_id}.txt"
+        if output_path.is_file() and output_path.stat().st_size:
             row["status"] = "ok"
-            row["source"] = "cached-transcript"
-            print("  SKIP: preserving an existing transcript", flush=True)
+            row["source"] = row["source"] or "cached-transcript"
             persist_reports(out, rows)
             continue
         row["status"] = "processing"
         row["attempted_at"] = now_utc()
         persist_reports(out, rows)
-
         try:
-            # Reuse a transcript restored by GitHub Actions cache on reruns.
-            if output_path.exists() and output_path.stat().st_size > 0:
-                row["status"] = "ok"
-                row["source"] = "cached-transcript"
-                print("  SKIP: reusing transcript from cache", flush=True)
-            else:
+            try:
+                text = fetch_transcript_api(video_id)
+                row["source"] = "freetranscriptapi"
+            except Exception as api_error:
+                row["api_error"] = f"{type(api_error).__name__}: {api_error}"[:1500]
                 try:
-                    text = fetch_transcript_api(video_id)
-                    row["source"] = "freetranscriptapi"
-                except Exception as api_error:
-                    row["api_error"] = f"{type(api_error).__name__}: {api_error}"[:1500]
-                    print(f"  Primary transcript API failed: {row['api_error']}", flush=True)
-                    try:
-                        text = fetch_youtube_captions(video_id)
-                        row["source"] = "youtube-transcript-api"
-                    except Exception as captions_error:
-                        row["captions_error"] = (
-                            f"{type(captions_error).__name__}: {captions_error}"
-                        )[:1500]
-                        print(f"  YouTube captions failed: {row['captions_error']}", flush=True)
-                        try:
-                            text, method, pytubefix_error, yt_dlp_error = fetch_with_whisper(video_id)
-                            row["source"] = "faster-whisper-small"
-                            row["download_method"] = method
-                            row["pytubefix_error"] = pytubefix_error
-                            row["yt_dlp_error"] = yt_dlp_error
-                        except Exception as whisper_error:
-                            row["whisper_error"] = (
-                                f"{type(whisper_error).__name__}: {whisper_error}"
-                            )[:1800]
-                            if "pytubefix:" in str(whisper_error):
-                                details = str(whisper_error)
-                                match = re.search(r"pytubefix: (.*?); yt-dlp: (.*)", details, re.S)
-                                if match:
-                                    row["pytubefix_error"] = match.group(1)[:1200]
-                                    row["yt_dlp_error"] = match.group(2)[:1200]
-                            raise RuntimeError("All transcription methods failed")
-                if not isinstance(text, str) or not text.strip():
-                    raise RuntimeError("Selected provider returned an empty transcript")
-                output_path.write_text(text.rstrip() + "\n", encoding="utf-8")
-                row["status"] = "ok"
-                print(
-                    f"  OK via {row['source']}: {len(text)} characters",
-                    flush=True,
-                )
+                    text = fetch_youtube_captions(video_id)
+                    row["source"] = "youtube-transcript-api"
+                except Exception as captions_error:
+                    row["captions_error"] = f"{type(captions_error).__name__}: {captions_error}"[:1500]
+                    text, method, pytubefix_error, yt_dlp_error = fetch_with_whisper(video_id)
+                    row["source"] = "faster-whisper-small"
+                    row["download_method"] = method
+                    row["pytubefix_error"] = pytubefix_error
+                    row["yt_dlp_error"] = yt_dlp_error
+            if not isinstance(text, str) or not text.strip():
+                raise RuntimeError("Selected provider returned an empty transcript")
+            output_path.write_text(text.rstrip() + "\n", encoding="utf-8")
+            row["status"] = "ok"
+            row["error"] = ""
+            print(f"  OK via {row['source']}: {len(text)} characters", flush=True)
         except Exception as error:
             row["status"] = "error"
             row["title"] = resolve_title_from_oembed(video_id, row["title"])
             diagnostics = [
                 f"API: {row['api_error']}" if row["api_error"] else "",
                 f"YouTube captions: {row['captions_error']}" if row["captions_error"] else "",
-                f"Audio: pytubefix: {row['pytubefix_error']}" if row["pytubefix_error"] else "",
-                f"Audio: yt-dlp: {row['yt_dlp_error']}" if row["yt_dlp_error"] else "",
-                f"Whisper: {row['whisper_error']}" if row["whisper_error"] else "",
-                f"Final error: {type(error).__name__}: {error}",
+                f"Whisper/final stage: {type(error).__name__}: {error}",
             ]
-            row["error"] = " | ".join(part for part in diagnostics if part)[:5000]
-            print(f"  FAILED: {row['title']} ({video_id})", flush=True)
-            print(f"  Reason: {row['error']}", flush=True)
+            row["error"] = " | ".join(x for x in diagnostics if x)[:5000]
+            print(f"  FAILED: {row['title']} ({video_id}) — {row['error']}", flush=True)
         finally:
             persist_reports(out, rows)
-
-        if index < batch_end_index - 1:
-            # The public transcript endpoint documents a 20-requests/hour limit.
+        if index < batch_end - 1 and REQUEST_GAP_SECONDS > 0:
             time.sleep(REQUEST_GAP_SECONDS)
 
-    # Build one ZIP containing successful transcripts and the all-failures report.
     persist_reports(out, rows)
     archive_path = out / "youtube-transcripts.zip"
     with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(transcripts_dir.glob("*.txt")):
-            archive.write(path, f"transcripts/{path.name}")
-        for name in (
-            "report.csv", "failed_videos.csv", "failed_videos.txt",
-            "summary.json", "metadata.json",
-        ):
+        for row in rows:
+            path = out / row["transcript_file"]
+            if row["status"] == "ok" and path.is_file() and path.stat().st_size:
+                archive.write(path, f"transcripts/{path.name}")
+        for name in ("report.csv", "failed_videos.csv", "failed_videos.txt", "summary.json", "metadata.json", "manifest.json"):
             path = out / name
-            if path.exists():
+            if path.is_file():
                 archive.write(path, name)
-
     successful = sum(row["status"] == "ok" for row in rows)
-    failed = [row for row in rows if row["status"] != "ok"]
-    print(
-        f"Finished: {successful}/{total} successful; {len(failed)} incomplete. "
-        "The ZIP contains failed_videos.txt with titles, links, IDs, and reasons.",
-        flush=True,
-    )
-    # Return zero so GitHub uploads transcripts and the failure report even if some videos fail.
+    print(f"Finished: {successful}/{len(rows)} successful; {len(rows)-successful} incomplete.", flush=True)
     return 0
 
 
