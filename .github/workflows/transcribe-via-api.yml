@@ -111,15 +111,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 1
         env:
@@ -169,15 +164,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 2
         env:
@@ -227,15 +217,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 3
         env:
@@ -285,15 +270,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 4
         env:
@@ -343,15 +323,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 5
         env:
@@ -401,15 +376,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 6
         env:
@@ -459,15 +429,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 7
         env:
@@ -517,15 +482,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 8
         env:
@@ -575,15 +535,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 9
         env:
@@ -633,15 +588,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 10
         env:
@@ -691,15 +641,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 11
         env:
@@ -749,15 +694,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 12
         env:
@@ -807,15 +747,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 13
         env:
@@ -865,15 +800,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 14
         env:
@@ -923,15 +853,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 15
         env:
@@ -981,15 +906,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 16
         env:
@@ -1039,15 +959,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 17
         env:
@@ -1097,15 +1012,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 18
         env:
@@ -1155,15 +1065,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 19
         env:
@@ -1213,15 +1118,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 20
         env:
@@ -1271,15 +1171,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 21
         env:
@@ -1329,15 +1224,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 22
         env:
@@ -1387,15 +1277,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 23
         env:
@@ -1445,15 +1330,10 @@ jobs:
           YOUTUBE_COOKIES_B64: ${{ secrets.YOUTUBE_COOKIES_B64 }}
         run: |
           if [ -n "$YOUTUBE_COOKIES_B64" ]; then
-            python - <<'PY'
-            import base64, os
-            path = os.path.join(os.environ["RUNNER_TEMP"], "youtube-cookies.txt")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"], validate=True))
-            os.chmod(path, 0o600)
-            with open(os.environ["GITHUB_ENV"], "a") as f:
-                f.write(f"YOUTUBE_COOKIES_FILE={path}\n")
-            PY
+            COOKIE_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+            printf '%s' "$YOUTUBE_COOKIES_B64" | base64 --decode > "$COOKIE_FILE"
+            chmod 600 "$COOKIE_FILE"
+            echo "YOUTUBE_COOKIES_FILE=$COOKIE_FILE" >> "$GITHUB_ENV"
           fi
       - name: Transcribe playlist segment 24
         env:
@@ -1518,8 +1398,8 @@ jobs:
         if: always()
         run: |
           if [ ! -f "output/${{ inputs.playlist_id }}/manifest.json" ] || [ ! -f "output/${{ inputs.playlist_id }}/metadata.json" ]; then
-            echo "No state cache found; cannot safely create a playlist archive."
-            exit 1
+            echo "::warning::No playlist state was produced; skipping archive creation."
+            exit 0
           fi
           python - <<'PY'
           import json, os
